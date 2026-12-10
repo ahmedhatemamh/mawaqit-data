@@ -11,6 +11,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -20,8 +21,19 @@ import hijri_lib as lib  # noqa: E402
 PAUSE_SECONDS = 4  # between statement pages, to stay polite
 
 
+def ascii_url(url):
+    """Percent-encode non-ASCII characters (the sitemap lists raw Arabic slugs; http.client sends ASCII only).
+
+    Already-encoded sequences ("%D8...") are left alone, so a URL is never encoded twice.
+    """
+    parts = urllib.parse.urlsplit(url)
+    return urllib.parse.urlunsplit(parts._replace(
+        path=urllib.parse.quote(parts.path, safe="/%"),
+        query=urllib.parse.quote(parts.query, safe="=&%")))
+
+
 def _get(url):
-    req = urllib.request.Request(url, headers={"User-Agent": lib.USER_AGENT})
+    req = urllib.request.Request(ascii_url(url), headers={"User-Agent": lib.USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
             return resp.read().decode("utf-8")

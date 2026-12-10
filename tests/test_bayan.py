@@ -227,5 +227,47 @@ class CliTests(unittest.TestCase):
             self.assertEqual(f.read(), before)
 
 
+class FetchUrlTests(unittest.TestCase):
+    """The real fetch must send an ASCII-only URL: the sitemap lists raw Arabic slugs (2026-12-09 outage)."""
+
+    RAW = "https://www.dar-alifta.org/ar/Articles/Details/12627/بيان-دار-الإفتاء-المصرية-حول-رؤية-هلال-شهر-رجب-لعام-1448هـ"
+
+    def test_arabic_slug_becomes_ascii(self):
+        encoded = cli.ascii_url(self.RAW)
+        self.assertTrue(encoded.isascii())
+        self.assertTrue(encoded.startswith("https://www.dar-alifta.org/ar/Articles/Details/12627/%D8%A8"))
+
+    def test_encoding_twice_changes_nothing(self):
+        once = cli.ascii_url(self.RAW)
+        self.assertEqual(cli.ascii_url(once), once)
+
+    def test_ascii_url_is_unchanged(self):
+        url = "https://www.dar-alifta.org/ar/sitemap.xml"
+        self.assertEqual(cli.ascii_url(url), url)
+
+    def test_get_sends_the_encoded_url(self):
+        sent = []
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def fake_urlopen(req, timeout):
+            sent.append(req.full_url)
+            return Response("<html/>".encode("utf-8"))
+
+        original = cli.urllib.request.urlopen
+        cli.urllib.request.urlopen = fake_urlopen
+        try:
+            self.assertEqual(cli._get(self.RAW), "<html/>")
+        finally:
+            cli.urllib.request.urlopen = original
+        self.assertEqual(len(sent), 1)
+        self.assertTrue(sent[0].isascii())
+
+
 if __name__ == "__main__":
     unittest.main()
