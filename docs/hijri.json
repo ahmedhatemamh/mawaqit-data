@@ -134,12 +134,13 @@
   12309,
   12415,
   12468,
-  12529
+  12529,
+  12627
  ],
  "latest": {
-  "date": "2026-12-08",
-  "day": 28,
-  "month": 6,
+  "date": "2026-12-10",
+  "day": 1,
+  "month": 7,
   "year": 1448
  },
  "months": [
@@ -1332,13 +1333,23 @@
    "year": 1448
   },
   {
-   "length": null,
+   "length": 29,
    "month": 6,
    "sources": [
     "dar-alifta",
     "dar-alifta-bayan"
    ],
    "start": "2026-11-11",
+   "year": 1448
+  },
+  {
+   "length": null,
+   "month": 7,
+   "sources": [
+    "dar-alifta",
+    "dar-alifta-bayan"
+   ],
+   "start": "2026-12-10",
    "year": 1448
   }
  ],
