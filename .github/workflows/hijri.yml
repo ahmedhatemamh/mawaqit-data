@@ -2,8 +2,9 @@ name: hijri
 
 # Daily check, plus evening checks every hour. The scripts themselves decide by counting days whether
 # the site must be visited (only around Hijri month boundaries), so most runs do nothing and change nothing.
-# The evening runs (15:00 to 22:00 UTC, DEC-122) matter on counted days 29 and 30: they repeat every hour
-# until the start of the next month is recorded, and the drift check also runs on the days right after.
+# The evening runs (15:00 to 22:00 UTC, DEC-122) matter on counted days 29, 30, 1 and 2: on 29 and 30 they
+# repeat every hour until the start of the next month is recorded, on 1 and 2 they keep confirming it,
+# and the drift check runs in the same hours.
 on:
   schedule:
     - cron: "20 4 * * *"      # 06:20 Cairo in winter, 07:20 in summer

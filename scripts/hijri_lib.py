@@ -20,10 +20,11 @@ USER_AGENT = "MawaqitMisrBot/1.0 (+https://data.ahmedhatem.work)"
 SCHEMA = 1
 # Hijri days (expected, by counting) on which a month boundary can change.
 WINDOW_DAYS = {28, 29, 30, 1, 2, 3}
-# Evening (hourly) runs, DEC-115/DEC-122: on counted days 29 and 30 they keep checking, hour by hour,
-# until the start of the next month is recorded. The drift check also runs hourly on days 1 and 2.
-HOURLY_DAYS = {29, 30}
-HOURLY_DRIFT_DAYS = {29, 30, 31, 32, 1, 2}  # 31 and 32 = counted days that are really days 1 and 2
+# Evening (hourly) runs (DEC-115, DEC-122, Ahmed's correction 2026-12-13): on counted days 29, 30, 1 and 2 they
+# check every hour. 31 and 32 are counted days that are really days 1 and 2 of a new month the data has not
+# recorded yet. Days 29..32 stop once the next month's start is recorded; days 1 and 2 keep confirming it.
+HOURLY_DAYS = {29, 30, 31, 32, 1, 2}
+HOURLY_DRIFT_DAYS = HOURLY_DAYS
 
 
 class DataError(Exception):
@@ -191,15 +192,17 @@ def _counted_day(state, today):
 
 
 def should_fetch_hourly(state, today):
-    """Evening runs: only on counted days 29/30, and only while the next month's start is unknown."""
+    """Evening runs: only on counted days 29, 30, 1, 2; on 29..32 only while the next month's start is unknown."""
     latest, expected = _counted_day(state, today)
     if latest is None:
         return True, "no data yet"
     if expected not in HOURLY_DAYS:
-        return False, "hourly checks only on counted days 29 and 30 (counted day %d)" % expected
-    if _next_month_key(latest["year"], latest["month"]) in _index(state):
-        return False, "the next month's start is already recorded"
-    return True, "counted day %d and the next month's start is not recorded yet" % expected
+        return False, "hourly checks only on counted days 29, 30, 1 and 2 (counted day %d)" % expected
+    if expected >= 29:
+        if _next_month_key(latest["year"], latest["month"]) in _index(state):
+            return False, "the next month's start is already recorded"
+        return True, "counted day %d and the next month's start is not recorded yet" % expected
+    return True, "counted day %d: confirming the new month" % expected
 
 
 def drift_due(state, today, hourly):

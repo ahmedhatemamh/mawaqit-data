@@ -37,9 +37,20 @@ class HourlyRuleTests(unittest.TestCase):
                 self.assertTrue(lib.should_fetch_hourly(BASE, today)[0])
 
     def test_other_days_do_not_check_hourly(self):
-        for today in (D(2026, 12, 13), D(2027, 1, 1), D(2027, 1, 6), D(2027, 1, 9), D(2027, 1, 10)):
+        for today in (D(2026, 12, 13), D(2027, 1, 1), D(2027, 1, 6), D(2027, 1, 11), D(2027, 1, 12)):
             with self.subTest(today):
                 self.assertFalse(lib.should_fetch_hourly(BASE, today)[0])
+
+    def test_unrecorded_new_month_is_still_checked_on_its_days_1_and_2(self):
+        for today in (D(2027, 1, 9), D(2027, 1, 10)):  # counted 31 and 32 = real days 1 and 2
+            with self.subTest(today):
+                self.assertTrue(lib.should_fetch_hourly(BASE, today)[0])
+
+    def test_recorded_new_month_is_confirmed_hourly_on_its_days_1_and_2_only(self):
+        state = state_with([(1448, 7, "2026-12-10", 29), (1448, 8, "2027-01-08", None)], ("2027-01-08", 1448, 8, 1))
+        self.assertTrue(lib.should_fetch_hourly(state, D(2027, 1, 8))[0])
+        self.assertTrue(lib.should_fetch_hourly(state, D(2027, 1, 9))[0])
+        self.assertFalse(lib.should_fetch_hourly(state, D(2027, 1, 10))[0])
 
     def test_stops_once_the_next_month_is_recorded(self):
         state = state_with([(1448, 7, "2026-12-10", 29), (1448, 8, "2027-01-08", None)], ("2027-01-07", 1448, 7, 29))
@@ -73,6 +84,12 @@ class DriftRuleTests(unittest.TestCase):
         due = [25 + n for n in range(0, 9)
                if lib.drift_due(state, D(2027, 1, 3) + dt.timedelta(days=n), hourly=True)]
         self.assertEqual(due, [29, 30, 31, 32])  # counted days 31 and 32 are the real days 1 and 2 of the next month
+
+    def test_evening_runs_compare_on_the_recorded_days_1_and_2_too(self):
+        state = state_with([(1448, 8, "2027-01-08", None)], ("2027-01-08", 1448, 8, 1))
+        due = [1 + n for n in range(0, 5)
+               if lib.drift_due(state, D(2027, 1, 8) + dt.timedelta(days=n), hourly=True)]
+        self.assertEqual(due, [1, 2])
 
 class DeriveDateTests(unittest.TestCase):
     def test_day_inside_a_known_month(self):
@@ -181,8 +198,16 @@ class HourlyCliTests(unittest.TestCase):
         self.assertEqual(self.run_update("2027-01-08", new, "--hourly"), 0)
         state = lib.load_state(self.path)
         self.assertEqual([m["start"] for m in state["months"]], ["2026-12-10", "2027-01-08"])
+        # Day 1 of the new month keeps being confirmed every hour (the page is read, nothing changes) ...
+        again = []
+        def confirm():
+            again.append(1)
+            return page(greg="8 يناير 2027", hijri="1 شعبان 1448", weekday="الجمعة")
+        self.assertEqual(self.run_update("2027-01-08", confirm, "--hourly"), 0)
+        self.assertEqual(len(again), 1)
+        # ... and from the third day on the evening runs do nothing.
         later = []
-        self.assertEqual(self.run_update("2027-01-08", lambda: later.append(1), "--hourly"), 0)
+        self.assertEqual(self.run_update("2027-01-10", lambda: later.append(1), "--hourly"), 0)
         self.assertEqual(later, [])
 
     def test_failed_hourly_check_writes_nothing_and_exits_2(self):
