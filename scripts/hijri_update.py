@@ -16,9 +16,9 @@ def cairo_today():
     return dt.datetime.now(ZoneInfo("Africa/Cairo")).date()
 
 
-def run(state_path, today, force=False, fetch=lib.fetch_page):
+def run(state_path, today, force=False, fetch=lib.fetch_page, hourly=False):
     state = lib.load_state(state_path)
-    need, reason = lib.should_fetch(state, today)
+    need, reason = (lib.should_fetch_hourly if hourly else lib.should_fetch)(state, today)
     if not need and not force:
         print("skip: " + reason)
         return False
@@ -36,10 +36,12 @@ def main(argv=None, fetch=lib.fetch_page):
     ap.add_argument("--state", default="docs/hijri.json")
     ap.add_argument("--today", help="YYYY-MM-DD (default: today in Cairo)")
     ap.add_argument("--force", action="store_true", help="check the site even in mid-month")
+    ap.add_argument("--hourly", action="store_true",
+                    help="evening run: check only on counted days 29/30 until the next month's start is known")
     args = ap.parse_args(argv)
     try:
         today = dt.date.fromisoformat(args.today) if args.today else cairo_today()
-        run(args.state, today, args.force, fetch)
+        run(args.state, today, args.force, fetch, args.hourly)
     except (lib.DataError, ValueError) as exc:
         print("ERROR: %s" % exc, file=sys.stderr)
         return 2

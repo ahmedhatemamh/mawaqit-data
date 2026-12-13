@@ -1,10 +1,14 @@
 name: hijri
 
-# Daily check. The script itself decides by counting days whether the site must be visited
-# (only around Hijri month boundaries), so most runs do nothing and change nothing.
+# Daily check, plus evening checks every hour. The scripts themselves decide by counting days whether
+# the site must be visited (only around Hijri month boundaries), so most runs do nothing and change nothing.
+# The evening runs (15:00 to 22:00 UTC, DEC-122) matter on counted days 29, 30, 1 and 2: on 29 and 30 they
+# repeat every hour until the start of the next month is recorded, on 1 and 2 they keep confirming it,
+# and the drift check runs in the same hours.
 on:
   schedule:
-    - cron: "20 4 * * *"   # 06:20 Cairo in winter, 07:20 in summer
+    - cron: "20 4 * * *"      # 06:20 Cairo in winter, 07:20 in summer
+    - cron: "5 15-22 * * *"   # evening runs, hourly
   workflow_dispatch:
     inputs:
       force:
@@ -25,6 +29,9 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # Must equal the evening cron above exactly.
+      HOURLY: ${{ github.event.schedule == '5 15-22 * * *' && '--hourly' || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -39,14 +46,14 @@ jobs:
       # and the page-header update below moves it.
       - name: Record new official moon-sighting statements
         run: |
-          args=""
-          if [ "${{ inputs.force }}" = "true" ]; then args="--force"; fi
+          args="$HOURLY"
+          if [ "${{ inputs.force }}" = "true" ]; then args="$args --force"; fi
           python scripts/bayan_update.py --state docs/hijri.json $args
 
       - name: Update docs/hijri.json from the page header
         run: |
-          args=""
-          if [ "${{ inputs.force }}" = "true" ]; then args="--force"; fi
+          args="$HOURLY"
+          if [ "${{ inputs.force }}" = "true" ]; then args="$args --force"; fi
           python scripts/hijri_update.py --state docs/hijri.json $args
 
       - name: Commit the data if changed
@@ -84,6 +91,31 @@ jobs:
           done
           echo "the served file at $url is still not the committed one after 10 minutes" >&2
           exit 1
+
+      # Drift check (DEC-117): the file the app downloads must give the same Hijri date as the Dar al-Ifta
+      # page header. A mismatch opens a separate issue for Ahmed; an unreadable page fails the job (exit 2).
+      - name: Check the published file against the Dar al-Ifta page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          base=$(gh api "repos/${{ github.repository }}/pages" --jq .html_url)
+          curl -fsS "${base%/}/hijri.json" -o "$RUNNER_TEMP/served.json"
+          set +e
+          python scripts/hijri_drift.py --state "$RUNNER_TEMP/served.json" $HOURLY
+          code=$?
+          set -e
+          if [ "$code" != "3" ]; then
+            exit "$code"
+          fi
+          title="التاريخ الهجري المنشور مختلف عن دار الإفتاء"
+          open=$(gh issue list --state open --search "in:title $title" --json number --jq length)
+          if [ "$open" = "0" ]; then
+            gh issue create --title "$title" --body "الملف المنشور للتطبيق بيدّي تاريخ هجري مختلف عن اللي في موقع دار الإفتاء. التفاصيل: $RUN_URL
+          محتاج مراجعة بداية الشهر المسجلة."
+          else
+            echo "an issue is already open"
+          fi
 
       - name: Open an issue for Ahmed on failure
         if: failure()
