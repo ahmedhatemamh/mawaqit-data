@@ -54,8 +54,16 @@ class HourlyRuleTests(unittest.TestCase):
 
     def test_stops_once_the_next_month_is_recorded(self):
         state = state_with([(1448, 7, "2026-12-10", 29), (1448, 8, "2027-01-08", None)], ("2027-01-07", 1448, 7, 29))
-        self.assertFalse(lib.should_fetch_hourly(state, D(2027, 1, 7))[0])
-        self.assertFalse(lib.should_fetch_hourly(state, D(2027, 1, 8))[0])
+        self.assertFalse(lib.should_fetch_hourly(state, D(2027, 1, 7))[0])  # day 29 of the old month: stop
+
+    def test_new_month_recorded_early_is_still_confirmed_on_its_days_1_and_2(self):
+        # A statement recorded the next start but `latest` is still the old month's day 29 (stale).
+        state = state_with([(1448, 7, "2026-12-10", 29), (1448, 8, "2027-01-08", None)], ("2027-01-07", 1448, 7, 29))
+        for today in (D(2027, 1, 8), D(2027, 1, 9)):  # counted days 30 and 31, real days 1 and 2
+            with self.subTest(today):
+                self.assertTrue(lib.should_fetch_hourly(state, today)[0])
+                self.assertTrue(lib.drift_due(state, today, hourly=True))
+        self.assertFalse(lib.should_fetch_hourly(state, D(2027, 1, 10))[0])  # day 3
 
     def test_same_day_can_be_checked_again(self):
         state = state_with([(1448, 7, "2026-12-10", None)], ("2027-01-07", 1448, 7, 29))

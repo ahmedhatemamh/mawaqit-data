@@ -191,11 +191,23 @@ def _counted_day(state, today):
     return latest, latest["day"] + delta
 
 
+def _is_new_month_day(state, today):
+    """True when the recorded months say today is day 1 or 2 of a month.
+
+    Uses the recorded month starts, not `latest`: a statement can record the next month's start without
+    advancing `latest` (bayan_update), which leaves the counted day behind for the new month's first days.
+    """
+    date = derive_date(state, today)
+    return date is not None and date[2] in (1, 2)
+
+
 def should_fetch_hourly(state, today):
-    """Evening runs: only on counted days 29, 30, 1, 2; on 29..32 only while the next month's start is unknown."""
+    """Evening runs: counted days 29, 30 (stop once the next start is recorded) and the new month's days 1, 2."""
     latest, expected = _counted_day(state, today)
     if latest is None:
         return True, "no data yet"
+    if _is_new_month_day(state, today):
+        return True, "day 1 or 2 of a recorded month: confirming the new month"
     if expected not in HOURLY_DAYS:
         return False, "hourly checks only on counted days 29, 30, 1 and 2 (counted day %d)" % expected
     if expected >= 29:
@@ -206,11 +218,11 @@ def should_fetch_hourly(state, today):
 
 
 def drift_due(state, today, hourly):
-    """Daily runs always compare; evening runs only around the month boundary (counted days 29, 30, 1, 2)."""
+    """Daily runs always compare; evening runs only around the month boundary (days 29, 30, 1, 2)."""
     if not hourly:
         return True
     latest, expected = _counted_day(state, today)
-    return latest is None or expected in HOURLY_DRIFT_DAYS
+    return latest is None or expected in HOURLY_DRIFT_DAYS or _is_new_month_day(state, today)
 
 
 def derive_date(state, today):
