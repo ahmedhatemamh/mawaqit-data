@@ -20,6 +20,10 @@ USER_AGENT = "MawaqitMisrBot/1.0 (+https://data.ahmedhatem.work)"
 SCHEMA = 1
 # Hijri days (expected, by counting) on which a month boundary can change.
 WINDOW_DAYS = {28, 29, 30, 1, 2, 3}
+# Evening (hourly) runs, DEC-115/DEC-122: on counted days 29 and 30 they keep checking, hour by hour,
+# until the start of the next month is recorded. The drift check also runs hourly on days 1 and 2.
+HOURLY_DAYS = {29, 30}
+HOURLY_DRIFT_DAYS = {29, 30, 31, 32, 1, 2}  # 31 and 32 = counted days that are really days 1 and 2
 
 
 class DataError(Exception):
@@ -169,6 +173,57 @@ def should_fetch(state, today):
     if 4 <= expected <= 27:
         return False, "mid-month (counted day %d), no check needed" % expected
     return True, "counted day %d is inside the check window" % expected
+
+
+def _next_month_key(year, month):
+    return (year + 1, 1) if month == 12 else (year, month + 1)
+
+
+def _counted_day(state, today):
+    """(latest observation, counted Hijri day for today). Raises DataError if the clock went back."""
+    latest = state.get("latest")
+    if not latest:
+        return None, None
+    delta = (today - dt.date.fromisoformat(latest["date"])).days
+    if delta < 0:
+        raise DataError("today (%s) is before the last observation (%s)" % (today, latest["date"]))
+    return latest, latest["day"] + delta
+
+
+def should_fetch_hourly(state, today):
+    """Evening runs: only on counted days 29/30, and only while the next month's start is unknown."""
+    latest, expected = _counted_day(state, today)
+    if latest is None:
+        return True, "no data yet"
+    if expected not in HOURLY_DAYS:
+        return False, "hourly checks only on counted days 29 and 30 (counted day %d)" % expected
+    if _next_month_key(latest["year"], latest["month"]) in _index(state):
+        return False, "the next month's start is already recorded"
+    return True, "counted day %d and the next month's start is not recorded yet" % expected
+
+
+def drift_due(state, today, hourly):
+    """Daily runs always compare; evening runs only around the month boundary (counted days 29, 30, 1, 2)."""
+    if not hourly:
+        return True
+    latest, expected = _counted_day(state, today)
+    return latest is None or expected in HOURLY_DRIFT_DAYS
+
+
+def derive_date(state, today):
+    """The Hijri date (year, month, day) the recorded month starts imply for `today`, or None.
+
+    None means the data does not cover today: no month has started yet, or the month the date falls in
+    would have to be longer than its recorded length (or than 30 days when the length is unknown).
+    """
+    started = [m for m in state["months"] if dt.date.fromisoformat(m["start"]) <= today]
+    if not started:
+        return None
+    month = max(started, key=lambda m: _month_index(m["year"], m["month"]))
+    day = (today - dt.date.fromisoformat(month["start"])).days + 1
+    if day > (month["length"] or 30):
+        return None
+    return month["year"], month["month"], day
 
 
 def insert_month(state, year, month, start, source):
